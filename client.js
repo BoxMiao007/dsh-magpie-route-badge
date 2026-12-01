@@ -263,7 +263,8 @@ window.__ModuleLoader__.load({
             ? useChat(readActivity, sameActivity)
             : { streaming: false, compacting: false }
           const streaming = activity.streaming
-          const compacting = activity.compacting
+          // 压缩进行中：Chat 快照与 Host 压缩生命周期任一为真即可。
+          const compacting = activity.compacting || (route !== null && route.compacting === true)
           const chatModels = typeof useChat === 'function' ? useChat(readRoutes, sameRoutes) : []
 
           React.useEffect(() => { setOpen(false) }, [sessionId])
@@ -375,6 +376,7 @@ window.__ModuleLoader__.load({
                     provider: String(body.provider || ''),
                     model: String(body.model),
                     compact,
+                    compacting: body.compacting === true,
                     normalModels,
                     compactionModels,
                     nonMagpieNormalModels,
@@ -384,6 +386,7 @@ window.__ModuleLoader__.load({
                   next.signature = JSON.stringify({
                     p: next.provider, m: next.model,
                     c: compact === null ? null : [compact.provider, compact.model],
+                    b: next.compacting,
                     n: normalModels,
                     ms: compactionModels,
                     nn: nonMagpieNormalModels,

@@ -9,6 +9,7 @@
  *   GET /api/magpie.route?session=<id> ->
  *     { ok, provider, model,
  *       compact: { provider, model, label } | null,
+ *       compacting: boolean,
  *       normalModels: [{ label, count }],
  *       compactionModels: [{ label, count }],
  *       nonMagpieNormalModels: [{ label, count }],
@@ -172,8 +173,10 @@ async function readSessionRoute(session) {
   return null
 }
 
-/** 正在进行压缩的会话；普通 assistant 请求开始时移除。 */
+/** 最近一次请求是压缩的会话；普通 assistant 请求开始时移除，用于保留压缩读数。 */
 const compactingSessions = new Set()
+/** 压缩事务正在执行的会话，由 compaction/start、compaction/end 维护，驱动紫点呼吸。 */
+const activeCompactions = new Set()
 /** 最近一次普通路由，用于判断快速压缩是否切到了别的模型。 */
 const lastNormalRoute = new Map()
 /** 每个会话见过的压缩路由，按标签去重，供面板“压缩请求模型”使用。 */
@@ -268,6 +271,7 @@ export function apply(ctx) {
             captureCompactionRoute(sessionId)
           } else if (purpose === 'assistant' || purpose === undefined || purpose === null) {
             compactingSessions.delete(key)
+            activeCompactions.delete(key)
           }
         } else {
           rememberExternalRoute(key, provider, request.model, purpose)
@@ -278,6 +282,37 @@ export function apply(ctx) {
     }
     return next()
   }), 'magpie-route-badge: session header')
+
+  /**
+   * 监听会话事件流里的压缩生命周期：压缩开始时点亮紫点呼吸，压缩结束
+   * （成功或失败）时停止。这条信号来自 Host 的持久化事件流，不依赖前端
+   * 是否把命令节点投影出来。
+   */
+  ctx.effect(() => ctx.on('session/event', (session, event) => {
+    try {
+      if (session === null || session === undefined || event === null || event === undefined) return
+      const sessionId = typeof session.id === 'string' ? session.id : ''
+      if (sessionId.length === 0) return
+      const key = normSession(sessionId)
+      if (event.type === 'compaction/start') activeCompactions.add(key)
+      else if (event.type === 'compaction/end') activeCompactions.delete(key)
+    } catch (error) {
+      warn('magpie-route-badge: 无法跟踪压缩状态', error)
+    }
+  }), 'magpie-route-badge: compaction lifecycle')
+
+  ctx.effect(() => ctx.on('session/disposed', (session) => {
+    try {
+      if (session === null || session === undefined) return
+      const sessionId = typeof session.id === 'string' ? session.id : ''
+      if (sessionId.length === 0) return
+      const key = normSession(sessionId)
+      activeCompactions.delete(key)
+      compactingSessions.delete(key)
+    } catch (error) {
+      warn('magpie-route-badge: 无法清理会话压缩状态', error)
+    }
+  }), 'magpie-route-badge: compaction cleanup')
 
   ctx.effect(() => {
     const dispose = ctx.connection.fetch.register({
@@ -318,6 +353,7 @@ export function apply(ctx) {
             provider: route.provider,
             model: route.model,
             compact,
+            compacting: activeCompactions.has(key),
             normalModels,
             compactionModels,
             nonMagpieNormalModels: externalRouteList(key, 'normal'),

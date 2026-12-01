@@ -78,7 +78,7 @@ DSH pi-ai 请求
 ### 动效
 
 - **绿点**：只在模型正在流式输出、且 assistant 已有非空文本或推理内容时呼吸；请求等待首 token、纯工具执行、输出结束时不呼吸。
-- **紫点**：只在手动压缩进行中呼吸。
+- **紫点**：只在压缩进行中呼吸。压缩状态由 Host 直接监听 DSH 的压缩生命周期（`compaction/start` / `compaction/end`）得到，手动 `/compact` 和自动压缩都会点亮。
 - 呼吸效果复刻 magpie「实时 / Live」的实心点：`1.4s ease-in-out infinite`，50% 关键帧为 `opacity: .35`、`scale(.8)`。
 - 开始和停止都不截断动画：开始从完整周期播放，停止时等当前周期播完再移除。
 
@@ -104,7 +104,7 @@ dsh-magpie-route-badge/
 - 网关重启后、当前会话还没发新请求前，可能查不到该会话路由，此时路由状态隐藏。
 - magpie 计数来自本机 `usage.jsonl` 的全量增量索引；非 magpie 普通请求来自 Host 运行期间记录，历史回退到 DSH Chat 已加载 Turn 的 tokenUsage 路由；非 magpie 压缩仅统计 Host 运行期间的记录。
 - 面板「magpie压缩路由模型」只统计 `usage.jsonl` 中当前会话的 `kind=compact` 行；Host 存活期间补采的压缩路由会以次数 1 兜底。
-- 自动触发的压缩（上下文满而非 `/compact`）没有 `manual-compaction` 节点，紫色点不会呼吸，但压缩读数仍会短暂出现，直到下一次普通请求。
+- 压缩读数在压缩完成后、下一次普通请求前继续保留；紫色点的呼吸在压缩结束时就停止。
 - 系统开启「减少动态效果」时，呼吸动画会按 `prefers-reduced-motion` 停用。
 - 路由轮询间隔为 3 秒，极短的压缩可能无法赶上采样窗口。
 
